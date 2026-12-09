@@ -338,12 +338,17 @@ How it works:
   `limits.maxInputBytes`), `QuicklookDependencyError` (no Chromium, no viewer build), `QuicklookUnsupportedError` (the
   viewer cannot draw it, a viewer build that does not know the format, a map with no network), `QuicklookTimeoutError`
   (no finished picture within `timeoutMs`), `QuicklookRenderError` (the viewer reported an error).
-- The viewer is an optional peer dependency: a host installs the `@dvina/artifact-renderer-viewer` version it wants
-  next to quicklook, or sets `viewerDir`. Its headless mode is not released yet; until it is, this repository links a
-  local build (`devDependencies`, `file:` to the renderer's `apps/viewer`, built with
-  `pnpm --filter @dvina/artifact-renderer-viewer build`). Tests that need it skip when it is not built; the map test
-  runs only with `QUICKLOOK_NETWORK_TESTS=1`. `test/fixtures/stub-viewer` is not a viewer: it speaks the protocol and
-  misbehaves on purpose, for the error paths.
+- The viewer is an optional peer dependency: a host that draws documents installs `@dvina/artifact-renderer-viewer`
+  (a release with the headless mode; quicklook's tests pin the version they were run with) next to quicklook, or sets
+  `viewerDir` to a build's `dist`. A host that draws only files needs neither the viewer nor Chromium.
+
+```bash
+npm install @dvina/quicklook @dvina/artifact-renderer-viewer
+```
+
+  Tests that need Chromium skip without it; the map test runs only with `QUICKLOOK_NETWORK_TESTS=1` (it reaches the
+  tile server). `test/fixtures/stub-viewer` is not a viewer: it speaks the protocol and misbehaves on purpose, for the
+  error paths.
 
 ## API
 
