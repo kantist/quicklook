@@ -1,0 +1,65 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Protocol stub</title>
+    <!--
+      Not the viewer: a page that speaks its protocol and misbehaves on purpose (by the document's title), so the
+      host's error paths can be tested. Real documents are drawn by @dvina/artifact-renderer-viewer.
+    -->
+  </head>
+  <body>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const instanceId = params.get("instanceId");
+      const parentOrigin = params.get("parentOrigin");
+      const send = (type, payload) =>
+        parent.postMessage(
+          { channel: "dvina-artifact-renderer", version: "1.0", instanceId, messageId: crypto.randomUUID(), type, timestamp: Date.now(), payload },
+          parentOrigin,
+        );
+      const paint = (id) => requestAnimationFrame(() => requestAnimationFrame(() => send("viewer.painted", { documentId: id, height: 100 })));
+      window.addEventListener("message", async (event) => {
+        if (event.source !== parent || event.origin !== parentOrigin) return;
+        const message = event.data;
+        if (message?.instanceId !== instanceId) return;
+        if (message.type !== "viewer.init") return;
+        const doc = message.payload.document;
+        switch (doc.name) {
+          case "never-paint":
+            return;
+          case "fail":
+            return send("viewer.error", { documentId: doc.id, code: "render-failed", message: "Stub failure.", recoverable: false });
+          case "unsupported":
+            return send("viewer.unsupported", { documentId: doc.id, reason: "format-not-supported", message: "Stub refuses." });
+          case "refuse-init":
+            return send("viewer.telemetry", { name: "viewer.parent-message.ignored", level: "warn", message: "ignored" });
+          case "paint-before-load":
+            // A paint before the document is loaded is not the picture: only the one after document-loaded is.
+            paint(doc.id);
+            setTimeout(() => { send("viewer.document-loaded", { documentId: doc.id, format: doc.format, title: doc.name }); paint(doc.id); }, 300);
+            return;
+          case "ask":
+            send("viewer.widget-request", { documentId: doc.id, requestId: "r1", method: "dvina/user.current", params: {} });
+            // Draws only once the host has answered (here: no-handler).
+            window.addEventListener("message", (e) => {
+              if (e.data?.type !== "viewer.widget-response" || e.data.payload.error?.code !== "no-handler") return;
+              send("viewer.document-loaded", { documentId: doc.id, format: doc.format, title: doc.name });
+              paint(doc.id);
+            });
+            return;
+          case "network": {
+            const reached = await fetch("https://example.com/", { mode: "no-cors" }).then(() => true, () => false);
+            if (reached) return send("viewer.error", { documentId: doc.id, code: "render-failed", message: "network reached", recoverable: false });
+            send("viewer.document-loaded", { documentId: doc.id, format: doc.format, title: doc.name });
+            return paint(doc.id);
+          }
+          default:
+            send("viewer.document-loaded", { documentId: doc.id, format: doc.format, title: doc.name });
+            return paint(doc.id);
+        }
+      });
+      send("viewer.ready", { viewerVersion: "stub", supportedProtocolVersions: ["1.0"], capabilities: [], paintNotifications: true });
+    </script>
+  </body>
+</html>

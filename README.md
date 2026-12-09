@@ -31,6 +31,7 @@ Current strategies:
 - `epub` - cover-image extraction from the EPUB archive
 - `html` - headless browser screenshot via external Chromium or Chrome
 - `text` - plain white page with a width-aware text excerpt
+- `renderer` - documents that are not files (Canvas pages, Artboards, Insights) drawn by the artifact renderer's viewer in a shared, lazily started Chromium (`generateDocument`, see [Renderer documents](#renderer-documents))
 
 ## Install
 
@@ -266,14 +267,99 @@ Office files are rendered through LibreOffice, then PDF, then image.
 - `xls`, `xlsx`, and `csv` are trimmed after render to remove excessive print-layout whitespace
 - A small white margin is intentionally kept after trimming so the preview does not feel over-cropped
 
+## Renderer documents
+
+Canvas pages, Artboards and Insights have no file: they are JSON documents the Dvina artifact renderer draws. The
+`renderer` strategy draws them with the renderer's own viewer (the code the user sees) in its headless mode, in
+headless Chromium, and returns a picture through the same resize and encode pipeline as files.
+
+```ts
+const quicklook = createQuicklook({
+  renderer: {
+    concurrency: 1, // documents drawn at once in the one shared Chromium
+    idleCloseMs: 30_000, // Chromium closes this long after its last document
+    timeoutMs: 15_000, // from opening the viewer to the finished picture
+    networkOrigins: ["https://tiles.openfreemap.org"], // only for insight maps; offline by default
+    // viewerDir: "/path/to/viewer/dist", // default: viewerRoot of the installed @dvina/artifact-renderer-viewer
+  },
+});
+
+const page = await quicklook.generateDocument(
+  { format: "canvas", document: { blocks: [/* Plate value */] }, title: "Q3 plan", theme: "dark", language: "tr" },
+  { size: { maxEdge: 512 }, format: "webp" },
+);
+
+const board = await quicklook.generateDocument({
+  format: "artboard",
+  document: { board: { theme, frames, items, edges }, images: { [fileId]: "data:image/png;base64,..." } },
+});
+
+const chart = await quicklook.generateDocument({
+  format: "insight",
+  // presentation: Table, Number, Line, Area, VerticalBar, HorizontalBar, StackedBar, Pie, Donut, Map, Radar, PolarArea, Scatter
+  document: { presentation: "Donut", result: resultSet.serialize(), pivot, chartOptions, identifier: insightId },
+});
+
+page.strategy; // "renderer"
+page.sourceKind; // "document"
+
+await quicklook.dispose(); // closes Chromium now (also on shutdown)
+```
+
+The document is the saved one, inline (the renderer's `docs/headless.md`):
+
+| format | `document` |
+| --- | --- |
+| `canvas` | `{ blocks }`: Plate's value |
+| `artboard` | `{ board, images? }`: `images` maps uploaded pictures' file ids to addresses; `data:` URLs keep the page offline |
+| `insight` | `{ presentation, result, pivot?, chartOptions?, identifier? }`: `result` is Cube's serialized ResultSet (`{ loadResponse, ... }`); never a query |
+
+Also `title`, `theme` (`"light"`, `"dark"` or `{ mode, tokens?, variables? }`), `language` and `viewport` (the window the
+viewer lays the document out in; default about twice the picture, 4:3 for `maxEdge`).
+
+How it works:
+
+- quicklook is a minimal host of the viewer protocol: a host page frames the viewer on an origin of its own, sends
+  `viewer.init` with the document inline (`source: { kind: "inline" }`, `renderOptions.thumbnail` for a card's look: a
+  chart without legend, axes or animation), the theme and the host, and answers any request with `no-handler`. The
+  viewer posts `viewer.document-loaded` only once the picture is complete (fonts, pictures, the chart's render, the
+  map's tiles); the screenshot is taken at the first `viewer.painted` after it.
+- The viewer's build is served from disk at the root of its origin by request interception. Every other address is
+  refused, so the page is offline, unless an origin is listed in `networkOrigins`. Chromium runs with no environment of
+  its own.
+- **Maps need network.** An insight map draws its tiles, glyphs and sprites from a tile server (OpenFreeMap,
+  `https://tiles.openfreemap.org`, unless the viewer was built with `VITE_MAP_TILES_URL` and friends). Without it in
+  `networkOrigins`, a `Map` insight is refused as unsupported (offline it would draw no land). The server needs egress
+  to that origin.
+- Memory: Chromium starts on the first document only, is shared across documents (each gets a fresh browser context,
+  closed after it), runs at most `concurrency` of them at once (the rest wait in order), and closes after `idleCloseMs`
+  without work, or on `dispose()`. A crashed browser is started again by the next document.
+- Errors: `QuicklookInputError` (bad format, document, theme, title, language or viewport; a document over
+  `limits.maxInputBytes`), `QuicklookDependencyError` (no Chromium, no viewer build), `QuicklookUnsupportedError` (the
+  viewer cannot draw it, a viewer build that does not know the format, a map with no network), `QuicklookTimeoutError`
+  (no finished picture within `timeoutMs`), `QuicklookRenderError` (the viewer reported an error).
+- The viewer is an optional peer dependency: a host that draws documents installs `@dvina/artifact-renderer-viewer`
+  (a release with the headless mode; quicklook's tests pin the version they were run with) next to quicklook, or sets
+  `viewerDir` to a build's `dist`. A host that draws only files needs neither the viewer nor Chromium.
+
+```bash
+npm install @dvina/quicklook @dvina/artifact-renderer-viewer
+```
+
+  Tests that need Chromium skip without it; the map test runs only with `QUICKLOOK_NETWORK_TESTS=1` (it reaches the
+  tile server). `test/fixtures/stub-viewer` is not a viewer: it speaks the protocol and misbehaves on purpose, for the
+  error paths.
+
 ## API
 
 ```ts
 const quicklook = createQuicklook(options);
 
 await quicklook.generate(input, request);
+await quicklook.generateDocument(document, request);
 await quicklook.probe(input);
 await quicklook.getRuntimeCapabilities();
+await quicklook.dispose();
 ```
 
 Request shape:
@@ -328,6 +414,7 @@ Typed errors:
 - `QuicklookDependencyError`
 - `QuicklookInputError`
 - `QuicklookRenderError`
+- `QuicklookTimeoutError` (a `QuicklookRenderError`)
 
 Typical flow:
 

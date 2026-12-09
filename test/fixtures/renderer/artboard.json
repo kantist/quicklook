@@ -1,0 +1,32 @@
+{
+  "board": {
+    "theme": {},
+    "frames": {
+      "signin": {
+        "name": "Sign in",
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 600,
+        "z": 1,
+        "spec": {
+          "root": "screen",
+          "elements": {
+            "screen": { "type": "Stack", "props": { "direction": "vertical", "gap": "md" }, "children": ["title", "card"] },
+            "title": { "type": "Heading", "props": { "text": "Welcome back", "level": "h2" }, "children": [] },
+            "card": { "type": "Card", "props": { "title": "Sign in", "description": "Use your work email" }, "children": ["email", "go"] },
+            "email": { "type": "Input", "props": { "label": "Email", "placeholder": "you@company.com" }, "children": [] },
+            "go": { "type": "Button", "props": { "label": "Continue" }, "children": [] }
+          }
+        }
+      }
+    },
+    "items": {
+      "idea": { "kind": "note", "x": 440, "y": 20, "width": 220, "height": 160, "text": "Snapshot: read only, as a public link shows it", "color": "yellow", "z": 2 },
+      "label": { "kind": "text", "x": 0, "y": -70, "text": "Onboarding", "size": "xl", "z": 3 }
+    },
+    "edges": {
+      "e1": { "from": "idea", "fromSide": "left", "to": "signin", "toSide": "right", "dashed": true }
+    }
+  }
+}

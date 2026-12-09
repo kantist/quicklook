@@ -2,6 +2,7 @@ import { QuicklookDependencyError, QuicklookInputError, QuicklookRenderError, Qu
 import { normalizeInputDescriptor } from "./input/normalize.js";
 import { materializeInput } from "./input/materialize.js";
 import { sniffFileInput } from "./input/sniff.js";
+import { postprocessRenderedOutput } from "./pipeline/postprocess.js";
 import { renderManyWithStrategy } from "./pipeline/render.js";
 import { selectStrategy } from "./pipeline/select-strategy.js";
 import { probeInput } from "./probe.js";
@@ -12,6 +13,7 @@ import { createHtmlStrategy } from "./strategies/html.js";
 import { createImageStrategy, isPagedImage } from "./strategies/image.js";
 import { createOfficeStrategy } from "./strategies/office.js";
 import { createPdfStrategy } from "./strategies/pdf.js";
+import { createRendererStrategy, normalizeDocumentInput, type RendererStrategy } from "./strategies/renderer.js";
 import { createTextStrategy } from "./strategies/text.js";
 import { createVideoStrategy } from "./strategies/video.js";
 import { normalizeLimits, normalizePageSelection, normalizeRequest } from "./utils/limits.js";
@@ -19,11 +21,15 @@ import { createTempDirectory } from "./utils/temp.js";
 
 import type {
   NormalizedQuicklookOptions,
+  NormalizedQuicklookRequest,
   QuicklookBatchResult,
+  QuicklookDocumentInput,
+  QuicklookDocumentRequest,
   QuicklookInput,
   QuicklookInstance,
   QuicklookOptions,
   QuicklookRequest,
+  QuicklookResult,
   ResolvedInput,
   RuntimeCapabilities,
 } from "./types.js";
@@ -87,8 +93,38 @@ export function createQuicklook(options: QuicklookOptions = {}): QuicklookInstan
     }
   }
 
+  // Created on the first document, so a host that draws only files never builds it.
+  let renderer: RendererStrategy | undefined;
+
+  async function generateDocument(input: QuicklookDocumentInput, request: QuicklookDocumentRequest = {}): Promise<QuicklookResult> {
+    try {
+      const document = normalizeDocumentInput(input, normalizedOptions.limits.maxInputBytes);
+      const normalizedRequest = normalizeRequest(request);
+      const runtime = await getRuntimeCapabilities();
+      renderer ??= createRendererStrategy(options.renderer);
+      const png = await renderer.draw(document, { viewport: document.viewport ?? documentViewport(normalizedRequest) }, runtime);
+      const processed = await postprocessRenderedOutput(png, normalizedRequest);
+      return { ...processed, strategy: renderer.id, sourceKind: "document" };
+    } catch (error) {
+      if (
+        error instanceof QuicklookUnsupportedError ||
+        error instanceof QuicklookDependencyError ||
+        error instanceof QuicklookInputError ||
+        error instanceof QuicklookRenderError
+      ) {
+        throw error;
+      }
+      throw new QuicklookRenderError("Failed to generate document preview output.", { cause: error as Error });
+    }
+  }
+
   return {
     generate,
+    generateDocument,
+    async dispose() {
+      await renderer?.dispose();
+      renderer = undefined;
+    },
     async probe(input) {
       const runtime = await getRuntimeCapabilities();
 
@@ -101,6 +137,23 @@ export function createQuicklook(options: QuicklookOptions = {}): QuicklookInstan
     },
     getRuntimeCapabilities,
   };
+}
+
+/**
+ * The window the viewer lays a document out in: the asked picture's proportions, about twice its size so the
+ * downscale is sharp, and wide enough that a page reads as a page (not a phone column).
+ */
+export function documentViewport(request: NormalizedQuicklookRequest): { width: number; height: number } {
+  if (request.size.mode === "box") {
+    const width = clampInt(request.size.width * 2, 800, 1600);
+    return { width, height: clampInt((width * request.size.height) / request.size.width, 400, 2400) };
+  }
+  const width = clampInt(request.size.maxEdge * 2, 800, 1600);
+  return { width, height: Math.round((width * 3) / 4) };
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.min(Math.max(Math.round(value), min), max);
 }
 
 function supportsMultiPageSelection(input: ResolvedInput): boolean {

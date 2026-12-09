@@ -1,0 +1,10 @@
+{
+  "blocks": [
+    { "type": "h1", "children": [{ "text": "Q3 plan (saved snapshot)" }] },
+    { "type": "p", "children": [{ "text": "A page as a public link shows it: " }, { "text": "read only", "bold": true }, { "text": ", no cursors." }] },
+    { "type": "p", "indent": 1, "listStyleType": "disc", "children": [{ "text": "Ship the editors in the renderer" }] },
+    { "type": "p", "indent": 1, "listStyleType": "disc", "children": [{ "text": "Native app hosts the same viewer" }] },
+    { "type": "blockquote", "children": [{ "text": "Same code on web, desktop and iOS." }] },
+    { "type": "code_block", "lang": "ts", "children": [{ "type": "code_line", "children": [{ "text": "const viewer = createViewer({ relay });" }] }] }
+  ]
+}

@@ -1,0 +1,303 @@
+{
+ "sales": {
+  "loadResponse": {
+   "queryType": "regularQuery",
+   "pivotQuery": {
+    "measures": [
+     "orders.revenue",
+     "orders.count"
+    ],
+    "timeDimensions": [
+     {
+      "dimension": "orders.created_at",
+      "granularity": "month"
+     }
+    ],
+    "timezone": "UTC",
+    "queryType": "regularQuery"
+   },
+   "results": [
+    {
+     "query": {
+      "measures": [
+       "orders.revenue",
+       "orders.count"
+      ],
+      "timeDimensions": [
+       {
+        "dimension": "orders.created_at",
+        "granularity": "month"
+       }
+      ],
+      "timezone": "UTC",
+      "queryType": "regularQuery"
+     },
+     "data": [
+      {
+       "orders.created_at.month": "2026-06-01T00:00:00.000",
+       "orders.created_at": "2026-06-01T00:00:00.000",
+       "orders.revenue": "42000",
+       "orders.count": "310"
+      },
+      {
+       "orders.created_at.month": "2026-07-01T00:00:00.000",
+       "orders.created_at": "2026-07-01T00:00:00.000",
+       "orders.revenue": "51300",
+       "orders.count": "332"
+      },
+      {
+       "orders.created_at.month": "2026-08-01T00:00:00.000",
+       "orders.created_at": "2026-08-01T00:00:00.000",
+       "orders.revenue": "52600",
+       "orders.count": "354"
+      },
+      {
+       "orders.created_at.month": "2026-09-01T00:00:00.000",
+       "orders.created_at": "2026-09-01T00:00:00.000",
+       "orders.revenue": "61900",
+       "orders.count": "376"
+      },
+      {
+       "orders.created_at.month": "2026-10-01T00:00:00.000",
+       "orders.created_at": "2026-10-01T00:00:00.000",
+       "orders.revenue": "63200",
+       "orders.count": "398"
+      },
+      {
+       "orders.created_at.month": "2026-11-01T00:00:00.000",
+       "orders.created_at": "2026-11-01T00:00:00.000",
+       "orders.revenue": "72500",
+       "orders.count": "420"
+      }
+     ],
+     "annotation": {
+      "measures": {
+       "orders.revenue": {
+        "title": "Orders Revenue",
+        "shortTitle": "Revenue",
+        "type": "number",
+        "format": "currency",
+        "meta": {
+         "currency": "EUR"
+        }
+       },
+       "orders.count": {
+        "title": "Orders Count",
+        "shortTitle": "Count",
+        "type": "number"
+       }
+      },
+      "dimensions": {},
+      "segments": {},
+      "timeDimensions": {
+       "orders.created_at.month": {
+        "title": "Orders Created at",
+        "shortTitle": "Created at",
+        "type": "time"
+       },
+       "orders.created_at": {
+        "title": "Orders Created at",
+        "shortTitle": "Created at",
+        "type": "time"
+       }
+      }
+     },
+     "lastRefreshTime": "2026-12-01T00:00:00.000Z"
+    }
+   ]
+  }
+ },
+ "byCity": {
+  "loadResponse": {
+   "queryType": "regularQuery",
+   "pivotQuery": {
+    "measures": [
+     "orders.count"
+    ],
+    "dimensions": [
+     "orders.city"
+    ],
+    "timezone": "UTC",
+    "queryType": "regularQuery"
+   },
+   "results": [
+    {
+     "query": {
+      "measures": [
+       "orders.count"
+      ],
+      "dimensions": [
+       "orders.city"
+      ],
+      "timezone": "UTC",
+      "queryType": "regularQuery"
+     },
+     "data": [
+      {
+       "orders.city": "İstanbul",
+       "orders.count": "820"
+      },
+      {
+       "orders.city": "Ankara",
+       "orders.count": "410"
+      },
+      {
+       "orders.city": "İzmir",
+       "orders.count": "360"
+      },
+      {
+       "orders.city": "Bursa",
+       "orders.count": "190"
+      },
+      {
+       "orders.city": "Antalya",
+       "orders.count": "150"
+      }
+     ],
+     "annotation": {
+      "measures": {
+       "orders.count": {
+        "title": "Orders Count",
+        "shortTitle": "Count",
+        "type": "number"
+       }
+      },
+      "dimensions": {
+       "orders.city": {
+        "title": "Orders City",
+        "shortTitle": "City",
+        "type": "string"
+       }
+      },
+      "segments": {},
+      "timeDimensions": {}
+     },
+     "lastRefreshTime": "2026-12-01T00:00:00.000Z"
+    }
+   ]
+  }
+ },
+ "total": {
+  "loadResponse": {
+   "queryType": "regularQuery",
+   "pivotQuery": {
+    "measures": [
+     "orders.revenue"
+    ],
+    "timezone": "UTC",
+    "queryType": "regularQuery"
+   },
+   "results": [
+    {
+     "query": {
+      "measures": [
+       "orders.revenue"
+      ],
+      "timezone": "UTC",
+      "queryType": "regularQuery"
+     },
+     "data": [
+      {
+       "orders.revenue": "318400"
+      }
+     ],
+     "annotation": {
+      "measures": {
+       "orders.revenue": {
+        "title": "Orders Revenue",
+        "shortTitle": "Revenue",
+        "type": "number",
+        "format": "currency",
+        "meta": {
+         "currency": "EUR"
+        }
+       }
+      },
+      "dimensions": {},
+      "segments": {},
+      "timeDimensions": {}
+     },
+     "lastRefreshTime": "2026-12-01T00:00:00.000Z"
+    }
+   ]
+  }
+ },
+ "geo": {
+  "loadResponse": {
+   "queryType": "regularQuery",
+   "pivotQuery": {
+    "measures": [
+     "orders.count"
+    ],
+    "dimensions": [
+     "orders.location"
+    ],
+    "timezone": "UTC",
+    "queryType": "regularQuery"
+   },
+   "results": [
+    {
+     "query": {
+      "measures": [
+       "orders.count"
+      ],
+      "dimensions": [
+       "orders.location"
+      ],
+      "timezone": "UTC",
+      "queryType": "regularQuery"
+     },
+     "data": [
+      {
+       "orders.location": "28.97,41.01",
+       "orders.count": "820"
+      },
+      {
+       "orders.location": "32.86,39.93",
+       "orders.count": "410"
+      },
+      {
+       "orders.location": "27.14,38.42",
+       "orders.count": "360"
+      },
+      {
+       "orders.location": "29.06,40.19",
+       "orders.count": "190"
+      },
+      {
+       "orders.location": "30.71,36.89",
+       "orders.count": "150"
+      },
+      {
+       "orders.location": "35.32,37",
+       "orders.count": "120"
+      },
+      {
+       "orders.location": "39.72,41",
+       "orders.count": "90"
+      }
+     ],
+     "annotation": {
+      "measures": {
+       "orders.count": {
+        "title": "Orders Count",
+        "shortTitle": "Count",
+        "type": "number"
+       }
+      },
+      "dimensions": {
+       "orders.location": {
+        "title": "Orders Location",
+        "shortTitle": "Location",
+        "type": "geo"
+       }
+      },
+      "segments": {},
+      "timeDimensions": {}
+     },
+     "lastRefreshTime": "2026-12-01T00:00:00.000Z"
+    }
+   ]
+  }
+ }
+}
