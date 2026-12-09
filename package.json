@@ -29,7 +29,7 @@
     "test": "tsx --test test/**/*.test.ts"
   },
   "dependencies": {
-    "@dvina/artifact-renderer-protocol": "0.0.70",
+    "@dvina/artifact-renderer-protocol": "0.0.71",
     "execa": "^9.6.0",
     "fflate": "^0.8.2",
     "file-type": "^20.5.0",
@@ -39,7 +39,7 @@
     "which": "^5.0.0"
   },
   "peerDependencies": {
-    "@dvina/artifact-renderer-viewer": ">=0.0.70"
+    "@dvina/artifact-renderer-viewer": ">=0.0.71"
   },
   "peerDependenciesMeta": {
     "@dvina/artifact-renderer-viewer": {
@@ -47,7 +47,7 @@
     }
   },
   "devDependencies": {
-    "@dvina/artifact-renderer-viewer": "file:../../../../artifact-renderer/.claude/worktrees/editor-formats-14708d/apps/viewer",
+    "@dvina/artifact-renderer-viewer": "0.0.71",
     "@types/mime-types": "^3.0.1",
     "@types/node": "^24.0.0",
     "@types/which": "^3.0.4",
