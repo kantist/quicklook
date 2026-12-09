@@ -26,7 +26,7 @@
       "label": { "kind": "text", "x": 0, "y": -70, "text": "Onboarding", "size": "xl", "z": 3 }
     },
     "edges": {
-      "e1": { "from": "idea", "to": "signin", "dashed": true }
+      "e1": { "from": "idea", "fromSide": "left", "to": "signin", "toSide": "right", "dashed": true }
     }
   }
 }
