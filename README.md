@@ -31,6 +31,7 @@ Current strategies:
 - `epub` - cover-image extraction from the EPUB archive
 - `html` - headless browser screenshot via external Chromium or Chrome
 - `text` - plain white page with a width-aware text excerpt
+- `renderer` - documents that are not files (Canvas pages, Artboards, Insights) drawn by the artifact renderer's viewer in a shared, lazily started Chromium (`generateDocument`, see [Renderer documents](#renderer-documents))
 
 ## Install
 
@@ -266,14 +267,70 @@ Office files are rendered through LibreOffice, then PDF, then image.
 - `xls`, `xlsx`, and `csv` are trimmed after render to remove excessive print-layout whitespace
 - A small white margin is intentionally kept after trimming so the preview does not feel over-cropped
 
+## Renderer documents
+
+Canvas pages, Artboards and Insights have no file: they are JSON documents the Dvina artifact renderer draws. The
+`renderer` strategy draws them with the renderer's own viewer (the code the user sees) in headless Chromium and returns
+a picture through the same resize and encode pipeline as files.
+
+```ts
+const quicklook = createQuicklook({
+  renderer: {
+    concurrency: 1, // documents drawn at once in the one shared Chromium
+    idleCloseMs: 30_000, // Chromium closes this long after its last document
+    timeoutMs: 15_000, // from opening the viewer to its paint
+    // viewerDir: "/path/to/viewer/dist", // default: the installed @dvina/artifact-renderer-viewer package
+  },
+});
+
+const result = await quicklook.generateDocument(
+  {
+    format: "canvas", // "canvas" | "artboard" | "insight"
+    document: { blocks: [/* Plate value */] }, // artboard: { board: { theme, frames, items, edges } }; insight: its snapshot
+    title: "Q4 launch plan",
+    theme: "dark", // or { mode: "dark", tokens?: { surface, text, ... }, variables?: { "--primary": "#..." } }
+    language: "tr",
+    // viewport: { width: 1200, height: 900 }, // the window the viewer lays it out in; default ~2x the picture, 4:3 for maxEdge
+  },
+  { size: { maxEdge: 512 }, format: "webp" },
+);
+
+result.strategy; // "renderer"
+result.sourceKind; // "document"
+
+await quicklook.dispose(); // closes Chromium now (also on shutdown)
+```
+
+How it works:
+
+- quicklook is a minimal host of the viewer protocol (`@dvina/artifact-renderer-protocol`): a host page frames the viewer
+  on an origin of its own, sends `viewer.init` with the document (read only, `renderOptions.thumbnail`), the theme and
+  the host context, answers every request with `no-handler` (no user, no assets, no live socket), and takes the picture
+  once `viewer.painted` has come and nothing more is drawn for 300 ms.
+- The viewer's built site is served from disk by request interception; every other address is refused, so the page
+  reaches no network. Chromium runs with no environment of its own.
+- Memory: Chromium starts on the first document only, is shared across documents (each gets a fresh browser context,
+  closed after it), runs at most `concurrency` of them at once (the rest wait in order), and closes after `idleCloseMs`
+  without work, or on `dispose()`. A crashed browser is started again by the next document.
+- Errors: `QuicklookInputError` (bad format, document, theme, title, language or viewport; a document over
+  `limits.maxInputBytes`), `QuicklookDependencyError` (no Chromium, no viewer build), `QuicklookUnsupportedError` (the
+  viewer cannot draw it, or a viewer build that does not know the format), `QuicklookTimeoutError` (no paint within
+  `timeoutMs`), `QuicklookRenderError` (the viewer reported an error).
+- The viewer is pinned: `@dvina/artifact-renderer-viewer` is a dev dependency here, and a host installs the version it
+  wants next to quicklook (or sets `viewerDir`). Today's release (0.0.70) predates the canvas, artboard and insight
+  formats and refuses them as unsupported; the tests draw them with a stub viewer that speaks the same protocol
+  (`test/fixtures/stub-viewer`).
+
 ## API
 
 ```ts
 const quicklook = createQuicklook(options);
 
 await quicklook.generate(input, request);
+await quicklook.generateDocument(document, request);
 await quicklook.probe(input);
 await quicklook.getRuntimeCapabilities();
+await quicklook.dispose();
 ```
 
 Request shape:
@@ -328,6 +385,7 @@ Typed errors:
 - `QuicklookDependencyError`
 - `QuicklookInputError`
 - `QuicklookRenderError`
+- `QuicklookTimeoutError` (a `QuicklookRenderError`)
 
 Typical flow:
 

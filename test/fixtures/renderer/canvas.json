@@ -1,0 +1,11 @@
+{
+  "blocks": [
+    { "type": "h1", "children": [{ "text": "Q4 launch plan" }] },
+    { "type": "p", "children": [{ "text": "What ships before the holidays, who owns it, and what we cut." }] },
+    { "type": "h2", "children": [{ "text": "Scope" }] },
+    { "type": "li", "children": [{ "text": "Native chat on iOS and Android" }] },
+    { "type": "li", "children": [{ "text": "Shared boards with comments" }] },
+    { "type": "li", "children": [{ "text": "Insights on the home feed" }] },
+    { "type": "blockquote", "children": [{ "text": "Cut anything that is not ready by 12 December." }] }
+  ]
+}

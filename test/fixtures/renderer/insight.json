@@ -1,0 +1,13 @@
+{
+  "title": "Weekly active users",
+  "chart": "bar",
+  "rows": [
+    { "label": "Mon", "value": 4120 },
+    { "label": "Tue", "value": 5230 },
+    { "label": "Wed", "value": 4980 },
+    { "label": "Thu", "value": 6110 },
+    { "label": "Fri", "value": 5870 },
+    { "label": "Sat", "value": 3020 },
+    { "label": "Sun", "value": 2760 }
+  ]
+}

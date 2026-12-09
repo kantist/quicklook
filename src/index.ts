@@ -1,6 +1,12 @@
 export { createQuicklook } from "./quicklook.js";
 // Strategies a host adds for files only it can draw (`createQuicklook({ strategies: [...] })`); not defaults.
 export { createArchiveStrategy, readZipSummary, zipPosterSvg, type ZipSummary } from "./strategies/archive.js";
+export {
+  DEFAULT_RENDERER_CONCURRENCY,
+  DEFAULT_RENDERER_IDLE_CLOSE_MS,
+  DEFAULT_RENDERER_TIMEOUT_MS,
+  DOCUMENT_FORMATS,
+} from "./strategies/renderer.js";
 export { createViewerStrategy, type ViewerStrategyOptions, type ViewerThumbnailFormat } from "./strategies/viewer.js";
 
 export {
@@ -20,6 +26,10 @@ export type {
   ProbeResult,
   QuicklookBinaryOptions,
   QuicklookBatchResult,
+  QuicklookDocumentFormat,
+  QuicklookDocumentInput,
+  QuicklookDocumentRequest,
+  QuicklookDocumentTheme,
   QuicklookFit,
   QuicklookInput,
   QuicklookInstance,
@@ -28,6 +38,7 @@ export type {
   QuicklookOptions,
   QuicklookOutputFormat,
   QuicklookPageSelection,
+  QuicklookRendererOptions,
   QuicklookRequest,
   QuicklookResult,
   QuicklookSizeRequest,

@@ -1,0 +1,116 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Stub artifact viewer</title>
+    <!--
+      A stand-in for the artifact renderer's viewer until it draws canvas, artboard and insight documents in static
+      mode: it speaks the same protocol (ready, init, painted, unsupported) and draws a plain picture of the document,
+      enough to test quicklook's host. Not what the user sees.
+    -->
+    <style>
+      :root { --bg: #ffffff; --fg: #1d1d1f; --muted: #f2f2f5; --line: #d8d8de; --accent: #4f46e5; }
+      :root[data-mode="dark"] { --bg: #1b1b1d; --fg: #f5f5f7; --muted: #26262a; --line: #3a3a40; --accent: #8b85ff; }
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 16px/1.5 -apple-system, "Helvetica Neue", Arial, sans-serif; }
+      main { padding: 48px 64px; box-sizing: border-box; height: 100%; overflow: hidden; }
+      h1 { font-size: 40px; margin: 0 0 16px; } h2 { font-size: 26px; margin: 24px 0 8px; } p { margin: 0 0 12px; }
+      ul { margin: 0 0 12px; padding-left: 24px; }
+      blockquote { margin: 12px 0; padding: 8px 16px; border-left: 4px solid var(--accent); background: var(--muted); }
+      .board { position: relative; width: 100%; height: 100%; background-color: var(--muted);
+        background-image: radial-gradient(var(--line) 1.5px, transparent 1.5px); background-size: 24px 24px; }
+      .frame { position: absolute; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+      .frame > b { position: absolute; top: -26px; left: 0; font-size: 14px; }
+      .item { position: absolute; border-radius: 8px; padding: 8px 12px; box-sizing: border-box; font-size: 15px; }
+      .sticky { background: #fde68a; color: #1d1d1f; } .shape { border: 2px solid var(--accent); }
+      .insight h1 { font-size: 28px; } .insight .kpi { font-size: 56px; font-weight: 700; color: var(--accent); }
+      svg text { fill: var(--fg); font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <main id="root"></main>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const instanceId = params.get("instanceId");
+      const parentOrigin = params.get("parentOrigin");
+      const send = (type, payload) =>
+        parent.postMessage(
+          { channel: "dvina-artifact-renderer", version: "1.0", instanceId, messageId: crypto.randomUUID(), type, timestamp: Date.now(), payload },
+          parentOrigin,
+        );
+      const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+      const text = (node) => (node.text !== undefined ? esc(node.text) : (node.children ?? []).map(text).join(""));
+
+      function drawCanvas(doc) {
+        return doc.blocks
+          .map((block) => {
+            const tag = { h1: "h1", h2: "h2", blockquote: "blockquote", li: "li" }[block.type] ?? "p";
+            return tag === "li" ? `<ul><li>${text(block)}</li></ul>` : `<${tag}>${text(block)}</${tag}>`;
+          })
+          .join("");
+      }
+
+      function drawArtboard(doc) {
+        const board = doc.board;
+        const frames = (board.frames ?? []).map(
+          (f) => `<div class="frame" style="left:${f.x}px;top:${f.y}px;width:${f.width}px;height:${f.height}px"><b>${esc(f.name)}</b></div>`,
+        );
+        const items = (board.items ?? []).map(
+          (i) =>
+            `<div class="item ${i.kind === "sticky" ? "sticky" : "shape"}" style="left:${i.x}px;top:${i.y}px;width:${i.width}px;height:${i.height}px">${esc(i.text)}</div>`,
+        );
+        return `<div class="board">${frames.join("")}${items.join("")}</div>`;
+      }
+
+      function drawInsight(doc) {
+        const rows = doc.rows ?? [];
+        const max = Math.max(1, ...rows.map((r) => r.value));
+        const bars = rows
+          .map((r, i) => {
+            const h = Math.round((r.value / max) * 260);
+            return `<rect x="${40 + i * 90}" y="${300 - h}" width="56" height="${h}" rx="6" fill="var(--accent)"/><text x="${68 + i * 90}" y="324" text-anchor="middle">${esc(r.label)}</text>`;
+          })
+          .join("");
+        const total = rows.reduce((sum, r) => sum + r.value, 0);
+        return `<div class="insight"><h1>${esc(doc.title ?? "Insight")}</h1><div class="kpi">${total.toLocaleString("en")}</div><svg width="${80 + rows.length * 90}" height="340">${bars}</svg></div>`;
+      }
+
+      window.addEventListener("message", async (event) => {
+        if (event.source !== parent || event.origin !== parentOrigin) return;
+        const message = event.data;
+        if (message?.instanceId !== instanceId || message.type !== "viewer.init") return;
+        const { document: viewerDocument, theme } = message.payload;
+        document.documentElement.dataset.mode = theme?.mode ?? "light";
+        for (const [name, value] of Object.entries(theme?.variables ?? {})) document.documentElement.style.setProperty(name, value);
+        const draw = { canvas: drawCanvas, artboard: drawArtboard, insight: drawInsight }[viewerDocument.format];
+        if (!draw) {
+          send("viewer.unsupported", { documentId: viewerDocument.id, reason: "format-not-supported", message: `No ${viewerDocument.format}.` });
+          return;
+        }
+        const doc = await (await fetch(viewerDocument.source.url)).json();
+        if (doc.stub === "never-paint") return;
+        if (doc.stub === "fail") {
+          send("viewer.error", { documentId: viewerDocument.id, code: "render-failed", message: "Stub failure.", recoverable: false });
+          return;
+        }
+        if (doc.stub === "ask") send("viewer.widget-request", { documentId: viewerDocument.id, requestId: "r1", method: "dvina/user.current", params: {} });
+        if (doc.stub === "network") {
+          const reached = await fetch("https://example.com/", { mode: "no-cors" }).then(() => true, () => false);
+          if (reached) {
+            send("viewer.error", { documentId: viewerDocument.id, code: "render-failed", message: "network reached", recoverable: false });
+            return;
+          }
+        }
+        document.getElementById("root").innerHTML = draw(doc);
+        send("viewer.document-loaded", { documentId: viewerDocument.id, format: viewerDocument.format, title: viewerDocument.name });
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => send("viewer.painted", { documentId: viewerDocument.id, height: document.body.scrollHeight })),
+        );
+      });
+      window.addEventListener("message", (event) => {
+        // The host's answer to the stub's request: shown so a test can see it came back.
+        if (event.data?.type === "viewer.widget-response") document.body.dataset.answer = event.data.payload.error?.code ?? "result";
+      });
+      send("viewer.ready", { viewerVersion: "stub", supportedProtocolVersions: ["1.0"], capabilities: [], paintNotifications: true, editorRequests: 1 });
+    </script>
+  </body>
+</html>

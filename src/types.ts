@@ -1,6 +1,6 @@
 export type QuicklookOutputFormat = "webp" | "png";
 
-export type QuicklookSourceKind = "image" | "video" | "pdf" | "office" | "html" | "text" | "epub" | "unknown";
+export type QuicklookSourceKind = "image" | "video" | "pdf" | "office" | "html" | "text" | "epub" | "document" | "unknown";
 
 export type QuicklookFit = "contain" | "cover";
 
@@ -179,10 +179,54 @@ export interface QuicklookStrategy {
   renderBatch?(context: StrategyRenderContext, pageSelection: readonly number[] | "all"): Promise<StrategyRenderBatchResult>;
 }
 
+/** A document the artifact renderer draws (no file): a Canvas page, an Artboard, an Insight. */
+export type QuicklookDocumentFormat = "canvas" | "artboard" | "insight";
+
+/** The viewer's theme (`ViewerTheme` of `@dvina/artifact-renderer-core`). */
+export interface QuicklookDocumentTheme {
+  mode: "light" | "dark";
+  /** The viewer's own tokens: `surface`, `surfaceMuted`, `text`, `accent`. */
+  tokens?: Record<string, string>;
+  /** CSS custom properties the viewer sets (an editor's design tokens: `--background`, `--primary`, `--chart-1` …). */
+  variables?: Record<string, string>;
+}
+
+export interface QuicklookDocumentInput {
+  format: QuicklookDocumentFormat;
+  /**
+   * The saved document, read only: a canvas `{ blocks: [...] }` (Plate value), an artboard `{ board: { theme, frames,
+   * items, edges } }`, an insight's snapshot (its rows inline). Never a live source.
+   */
+  document: Record<string, unknown>;
+  title?: string;
+  /** `"light"` (default), `"dark"`, or the viewer theme with tokens. */
+  theme?: "light" | "dark" | QuicklookDocumentTheme;
+  /** BCP 47 (`"tr"`, `"en"`): the viewer's own words. */
+  language?: string;
+  /** The window the viewer lays the document out in, in CSS pixels. Default: from the requested size (4:3 for `maxEdge`). */
+  viewport?: { width: number; height: number };
+}
+
+/** As a file request, without pages or HTML scripts: one picture per document. */
+export type QuicklookDocumentRequest = Pick<QuicklookRequest, "size" | "format" | "noUpscale">;
+
+export interface QuicklookRendererOptions {
+  /** The viewer's built site (its `index.html` and assets). Default: the installed `@dvina/artifact-renderer-viewer` package's `dist`. */
+  viewerDir?: string;
+  /** Documents drawn at once in the one shared Chromium. Default 1. */
+  concurrency?: number;
+  /** Chromium closes this long after its last document. Default 30 000 ms. */
+  idleCloseMs?: number;
+  /** From opening the viewer to its paint. Default 15 000 ms. */
+  timeoutMs?: number;
+}
+
 export interface QuicklookOptions {
   binaries?: QuicklookBinaryOptions;
   limits?: QuicklookLimits;
   strategies?: QuicklookStrategy[];
+  /** The `renderer` strategy (documents through the artifact viewer). Chromium starts only on the first document. */
+  renderer?: QuicklookRendererOptions;
 }
 
 export interface NormalizedQuicklookOptions {
@@ -195,4 +239,8 @@ export interface QuicklookInstance {
   generate(input: QuicklookInput, request?: QuicklookRequest): Promise<QuicklookBatchResult>;
   probe(input: QuicklookInput): Promise<ProbeResult>;
   getRuntimeCapabilities(): Promise<RuntimeCapabilities>;
+  /** Draws a renderer document (canvas, artboard, insight) through the artifact viewer. */
+  generateDocument(input: QuicklookDocumentInput, request?: QuicklookDocumentRequest): Promise<QuicklookResult>;
+  /** Closes the renderer's Chromium if it is open; later documents start it again. */
+  dispose(): Promise<void>;
 }

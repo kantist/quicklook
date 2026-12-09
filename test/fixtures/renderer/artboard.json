@@ -1,0 +1,15 @@
+{
+  "board": {
+    "theme": "light",
+    "frames": [
+      { "id": "f1", "name": "Onboarding", "x": 60, "y": 80, "width": 300, "height": 420 },
+      { "id": "f2", "name": "Home", "x": 420, "y": 80, "width": 300, "height": 420 }
+    ],
+    "items": [
+      { "id": "i1", "kind": "sticky", "x": 780, "y": 90, "width": 180, "height": 120, "text": "Ask legal about the consent copy" },
+      { "id": "i2", "kind": "shape", "x": 90, "y": 130, "width": 240, "height": 60, "text": "Welcome" },
+      { "id": "i3", "kind": "shape", "x": 450, "y": 130, "width": 240, "height": 200, "text": "Feed" }
+    ],
+    "edges": [{ "from": "f1", "to": "f2" }]
+  }
+}
