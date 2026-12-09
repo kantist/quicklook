@@ -22,7 +22,7 @@ function rejects(input: unknown, pattern: RegExp) {
 test("accepts the three formats with their documents", () => {
   const page = normalizeDocumentInput(canvas, MB);
   assert.equal(page.format, "canvas");
-  assert.equal(page.json, JSON.stringify(canvas.document));
+  assert.deepEqual(page.document, canvas.document);
   assert.deepEqual(page.theme, { mode: "light" });
   assert.equal(page.title, "canvas");
 
@@ -31,7 +31,7 @@ test("accepts the three formats with their documents", () => {
   assert.equal(board.title, "Plan");
 
   const insight = normalizeDocumentInput(
-    { format: "insight", document: { rows: [] }, theme: { mode: "dark", variables: { "--chart-1": "#f00" } }, language: "tr" },
+    { format: "insight", document: { presentation: "Donut", result: { loadResponse: {} } }, theme: { mode: "dark", variables: { "--chart-1": "#f00" } }, language: "tr" },
     MB,
   );
   assert.deepEqual(insight.theme, { mode: "dark", variables: { "--chart-1": "#f00" } });
@@ -41,9 +41,9 @@ test("accepts the three formats with their documents", () => {
 test("refuses an unknown format or a document that is not an object", () => {
   rejects({ format: "pdf", document: {} }, /format must be one of canvas, artboard, insight/);
   rejects({ document: {} }, /format/);
-  rejects({ format: "insight", document: null }, /JSON object/);
-  rejects({ format: "insight", document: [1, 2] }, /JSON object/);
-  rejects({ format: "insight", document: "{}" }, /JSON object/);
+  rejects({ format: "canvas", document: null }, /JSON object/);
+  rejects({ format: "canvas", document: [1, 2] }, /JSON object/);
+  rejects({ format: "canvas", document: "{}" }, /JSON object/);
   rejects(null, /must be an object/);
 });
 
@@ -51,6 +51,16 @@ test("refuses a canvas without blocks and an artboard without a board", () => {
   rejects({ format: "canvas", document: { board: {} } }, /blocks/);
   rejects({ format: "artboard", document: { blocks: [] } }, /board/);
   rejects({ format: "artboard", document: { board: [] } }, /board/);
+  rejects({ format: "artboard", document: { board: {}, images: { f1: 7 } } }, /images/);
+});
+
+test("refuses an insight without a known presentation or its rows inline", () => {
+  const result = { loadResponse: { results: [] } };
+  rejects({ format: "insight", document: { result } }, /presentation/);
+  rejects({ format: "insight", document: { presentation: "Pyramid", result } }, /presentation/);
+  rejects({ format: "insight", document: { presentation: "Line" } }, /rows inline/);
+  rejects({ format: "insight", document: { presentation: "Line", result: { rows: [] } } }, /rows inline/);
+  rejects({ format: "insight", document: { presentation: "Line", result, query: { insightId: "x" } } }, /never a query/);
 });
 
 test("refuses a document over the input limit or one that is not JSON", () => {
@@ -59,7 +69,7 @@ test("refuses a document over the input limit or one that is not JSON", () => {
   const cyclic: Record<string, unknown> = { blocks: [] };
   cyclic.self = cyclic;
   rejects({ format: "canvas", document: cyclic }, /serializable/);
-  rejects({ format: "insight", document: { n: 1n } }, /serializable/);
+  rejects({ format: "canvas", document: { blocks: [], n: 1n } }, /serializable/);
 });
 
 test("refuses a bad theme, title, language or viewport", () => {
@@ -75,13 +85,21 @@ test("refuses a bad theme, title, language or viewport", () => {
   rejects({ ...canvas, viewport: { width: 10.5, height: 100 } }, /viewport/);
 });
 
-test("hands the viewer a read-only thumbnail of a snapshot on its own origin", () => {
-  const document = viewerDocument("doc-1", normalizeDocumentInput({ ...canvas, title: "Plan", language: "en" }, MB));
-  assert.equal(document.format, "canvas");
-  assert.equal(document.name, "Plan");
-  assert.equal(document.source.kind, "url");
-  assert.match(document.source.url, /^http:\/\/viewer\.quicklook\.localhost\//);
-  assert.deepEqual(document.renderOptions, { thumbnail: true, editor: { readOnly: true, title: "Plan" }, language: "en" });
+test("hands the viewer the document inline, read only, as a card's picture", () => {
+  const page = viewerDocument("doc-1", normalizeDocumentInput({ ...canvas, title: "Plan", language: "en" }, MB));
+  assert.deepEqual(page, {
+    id: "doc-1",
+    name: "Plan",
+    format: "canvas",
+    source: { kind: "inline" },
+    renderOptions: { thumbnail: true, language: "en", editor: { readOnly: true, title: "Plan", snapshot: canvas.document } },
+  });
+
+  const insight = { presentation: "Line", result: { loadResponse: { results: [] } }, chartOptions: { legends: true } };
+  assert.deepEqual(viewerDocument("doc-2", normalizeDocumentInput({ format: "insight", document: insight }, MB)).renderOptions, {
+    thumbnail: true,
+    insight,
+  });
 });
 
 test("lays a document out about twice the picture's size, in its proportions", () => {
@@ -92,7 +110,7 @@ test("lays a document out about twice the picture's size, in its proportions", (
 });
 
 test("finds the pinned viewer package, and refuses a directory without a build", () => {
-  assert.match(resolveViewerRoot(), /@dvina\/artifact-renderer-viewer\/dist$/);
+  assert.match(resolveViewerRoot(), /viewer\/dist$/);
   assert.throws(() => resolveViewerRoot("/nonexistent/viewer"), QuicklookDependencyError);
 });
 

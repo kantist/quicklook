@@ -194,8 +194,10 @@ export interface QuicklookDocumentTheme {
 export interface QuicklookDocumentInput {
   format: QuicklookDocumentFormat;
   /**
-   * The saved document, read only: a canvas `{ blocks: [...] }` (Plate value), an artboard `{ board: { theme, frames,
-   * items, edges } }`, an insight's snapshot (its rows inline). Never a live source.
+   * The saved document, inline and read only (docs/headless.md of the artifact renderer):
+   * - canvas: `{ blocks: [...] }` (Plate's value);
+   * - artboard: `{ board, images? }` (`images`: `{ [fileId]: url }`; data: URLs keep the page offline);
+   * - insight: `{ presentation, result, pivot?, chartOptions?, identifier? }` (`result`: Cube's serialized ResultSet).
    */
   document: Record<string, unknown>;
   title?: string;
@@ -219,6 +221,11 @@ export interface QuicklookRendererOptions {
   idleCloseMs?: number;
   /** From opening the viewer to its paint. Default 15 000 ms. */
   timeoutMs?: number;
+  /**
+   * https origins the viewer page may reach. None by default: the page is offline (an inline document needs nothing).
+   * An insight map draws its tiles from them: `["https://tiles.openfreemap.org"]` for the viewer's default tiles.
+   */
+  networkOrigins?: string[];
 }
 
 export interface QuicklookOptions {

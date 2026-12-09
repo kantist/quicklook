@@ -1,15 +1,32 @@
 {
   "board": {
-    "theme": "light",
-    "frames": [
-      { "id": "f1", "name": "Onboarding", "x": 60, "y": 80, "width": 300, "height": 420 },
-      { "id": "f2", "name": "Home", "x": 420, "y": 80, "width": 300, "height": 420 }
-    ],
-    "items": [
-      { "id": "i1", "kind": "sticky", "x": 780, "y": 90, "width": 180, "height": 120, "text": "Ask legal about the consent copy" },
-      { "id": "i2", "kind": "shape", "x": 90, "y": 130, "width": 240, "height": 60, "text": "Welcome" },
-      { "id": "i3", "kind": "shape", "x": 450, "y": 130, "width": 240, "height": 200, "text": "Feed" }
-    ],
-    "edges": [{ "from": "f1", "to": "f2" }]
+    "theme": {},
+    "frames": {
+      "signin": {
+        "name": "Sign in",
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 600,
+        "z": 1,
+        "spec": {
+          "root": "screen",
+          "elements": {
+            "screen": { "type": "Stack", "props": { "direction": "vertical", "gap": "md" }, "children": ["title", "card"] },
+            "title": { "type": "Heading", "props": { "text": "Welcome back", "level": "h2" }, "children": [] },
+            "card": { "type": "Card", "props": { "title": "Sign in", "description": "Use your work email" }, "children": ["email", "go"] },
+            "email": { "type": "Input", "props": { "label": "Email", "placeholder": "you@company.com" }, "children": [] },
+            "go": { "type": "Button", "props": { "label": "Continue" }, "children": [] }
+          }
+        }
+      }
+    },
+    "items": {
+      "idea": { "kind": "note", "x": 440, "y": 20, "width": 220, "height": 160, "text": "Snapshot: read only, as a public link shows it", "color": "yellow", "z": 2 },
+      "label": { "kind": "text", "x": 0, "y": -70, "text": "Onboarding", "size": "xl", "z": 3 }
+    },
+    "edges": {
+      "e1": { "from": "idea", "to": "signin", "dashed": true }
+    }
   }
 }

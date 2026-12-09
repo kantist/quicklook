@@ -47,7 +47,7 @@
     }
   },
   "devDependencies": {
-    "@dvina/artifact-renderer-viewer": "0.0.70",
+    "@dvina/artifact-renderer-viewer": "file:../../../../artifact-renderer/.claude/worktrees/editor-formats-14708d/apps/viewer",
     "@types/mime-types": "^3.0.1",
     "@types/node": "^24.0.0",
     "@types/which": "^3.0.4",

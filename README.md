@@ -270,56 +270,80 @@ Office files are rendered through LibreOffice, then PDF, then image.
 ## Renderer documents
 
 Canvas pages, Artboards and Insights have no file: they are JSON documents the Dvina artifact renderer draws. The
-`renderer` strategy draws them with the renderer's own viewer (the code the user sees) in headless Chromium and returns
-a picture through the same resize and encode pipeline as files.
+`renderer` strategy draws them with the renderer's own viewer (the code the user sees) in its headless mode, in
+headless Chromium, and returns a picture through the same resize and encode pipeline as files.
 
 ```ts
 const quicklook = createQuicklook({
   renderer: {
     concurrency: 1, // documents drawn at once in the one shared Chromium
     idleCloseMs: 30_000, // Chromium closes this long after its last document
-    timeoutMs: 15_000, // from opening the viewer to its paint
-    // viewerDir: "/path/to/viewer/dist", // default: the installed @dvina/artifact-renderer-viewer package
+    timeoutMs: 15_000, // from opening the viewer to the finished picture
+    networkOrigins: ["https://tiles.openfreemap.org"], // only for insight maps; offline by default
+    // viewerDir: "/path/to/viewer/dist", // default: viewerRoot of the installed @dvina/artifact-renderer-viewer
   },
 });
 
-const result = await quicklook.generateDocument(
-  {
-    format: "canvas", // "canvas" | "artboard" | "insight"
-    document: { blocks: [/* Plate value */] }, // artboard: { board: { theme, frames, items, edges } }; insight: its snapshot
-    title: "Q4 launch plan",
-    theme: "dark", // or { mode: "dark", tokens?: { surface, text, ... }, variables?: { "--primary": "#..." } }
-    language: "tr",
-    // viewport: { width: 1200, height: 900 }, // the window the viewer lays it out in; default ~2x the picture, 4:3 for maxEdge
-  },
+const page = await quicklook.generateDocument(
+  { format: "canvas", document: { blocks: [/* Plate value */] }, title: "Q3 plan", theme: "dark", language: "tr" },
   { size: { maxEdge: 512 }, format: "webp" },
 );
 
-result.strategy; // "renderer"
-result.sourceKind; // "document"
+const board = await quicklook.generateDocument({
+  format: "artboard",
+  document: { board: { theme, frames, items, edges }, images: { [fileId]: "data:image/png;base64,..." } },
+});
+
+const chart = await quicklook.generateDocument({
+  format: "insight",
+  // presentation: Table, Number, Line, Area, VerticalBar, HorizontalBar, StackedBar, Pie, Donut, Map, Radar, PolarArea, Scatter
+  document: { presentation: "Donut", result: resultSet.serialize(), pivot, chartOptions, identifier: insightId },
+});
+
+page.strategy; // "renderer"
+page.sourceKind; // "document"
 
 await quicklook.dispose(); // closes Chromium now (also on shutdown)
 ```
 
+The document is the saved one, inline (the renderer's `docs/headless.md`):
+
+| format | `document` |
+| --- | --- |
+| `canvas` | `{ blocks }`: Plate's value |
+| `artboard` | `{ board, images? }`: `images` maps uploaded pictures' file ids to addresses; `data:` URLs keep the page offline |
+| `insight` | `{ presentation, result, pivot?, chartOptions?, identifier? }`: `result` is Cube's serialized ResultSet (`{ loadResponse, ... }`); never a query |
+
+Also `title`, `theme` (`"light"`, `"dark"` or `{ mode, tokens?, variables? }`), `language` and `viewport` (the window the
+viewer lays the document out in; default about twice the picture, 4:3 for `maxEdge`).
+
 How it works:
 
-- quicklook is a minimal host of the viewer protocol (`@dvina/artifact-renderer-protocol`): a host page frames the viewer
-  on an origin of its own, sends `viewer.init` with the document (read only, `renderOptions.thumbnail`), the theme and
-  the host context, answers every request with `no-handler` (no user, no assets, no live socket), and takes the picture
-  once `viewer.painted` has come and nothing more is drawn for 300 ms.
-- The viewer's built site is served from disk by request interception; every other address is refused, so the page
-  reaches no network. Chromium runs with no environment of its own.
+- quicklook is a minimal host of the viewer protocol: a host page frames the viewer on an origin of its own, sends
+  `viewer.init` with the document inline (`source: { kind: "inline" }`, `renderOptions.thumbnail` for a card's look: a
+  chart without legend, axes or animation), the theme and the host, and answers any request with `no-handler`. The
+  viewer posts `viewer.document-loaded` only once the picture is complete (fonts, pictures, the chart's render, the
+  map's tiles); the screenshot is taken at the first `viewer.painted` after it.
+- The viewer's build is served from disk at the root of its origin by request interception. Every other address is
+  refused, so the page is offline, unless an origin is listed in `networkOrigins`. Chromium runs with no environment of
+  its own.
+- **Maps need network.** An insight map draws its tiles, glyphs and sprites from a tile server (OpenFreeMap,
+  `https://tiles.openfreemap.org`, unless the viewer was built with `VITE_MAP_TILES_URL` and friends). Without it in
+  `networkOrigins`, a `Map` insight is refused as unsupported (offline it would draw no land). The server needs egress
+  to that origin.
 - Memory: Chromium starts on the first document only, is shared across documents (each gets a fresh browser context,
   closed after it), runs at most `concurrency` of them at once (the rest wait in order), and closes after `idleCloseMs`
   without work, or on `dispose()`. A crashed browser is started again by the next document.
 - Errors: `QuicklookInputError` (bad format, document, theme, title, language or viewport; a document over
   `limits.maxInputBytes`), `QuicklookDependencyError` (no Chromium, no viewer build), `QuicklookUnsupportedError` (the
-  viewer cannot draw it, or a viewer build that does not know the format), `QuicklookTimeoutError` (no paint within
-  `timeoutMs`), `QuicklookRenderError` (the viewer reported an error).
-- The viewer is pinned: `@dvina/artifact-renderer-viewer` is a dev dependency here, and a host installs the version it
-  wants next to quicklook (or sets `viewerDir`). Today's release (0.0.70) predates the canvas, artboard and insight
-  formats and refuses them as unsupported; the tests draw them with a stub viewer that speaks the same protocol
-  (`test/fixtures/stub-viewer`).
+  viewer cannot draw it, a viewer build that does not know the format, a map with no network), `QuicklookTimeoutError`
+  (no finished picture within `timeoutMs`), `QuicklookRenderError` (the viewer reported an error).
+- The viewer is an optional peer dependency: a host installs the `@dvina/artifact-renderer-viewer` version it wants
+  next to quicklook, or sets `viewerDir`. Its headless mode is not released yet; until it is, this repository links a
+  local build (`devDependencies`, `file:` to the renderer's `apps/viewer`, built with
+  `pnpm --filter @dvina/artifact-renderer-viewer build`). Tests that need it skip when it is not built; the map test
+  runs only with `QUICKLOOK_NETWORK_TESTS=1`. `test/fixtures/stub-viewer` is not a viewer: it speaks the protocol and
+  misbehaves on purpose, for the error paths.
 
 ## API
 

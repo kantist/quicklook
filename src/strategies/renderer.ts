@@ -28,17 +28,25 @@ export const DEFAULT_RENDERER_TIMEOUT_MS = 15_000;
 /** The viewer is served on an origin of its own and the host page on another, as the app embeds it: a cross-origin frame. */
 const HOST_ORIGIN = "http://host.quicklook.localhost";
 const VIEWER_ORIGIN = "http://viewer.quicklook.localhost";
-/** Where the viewer fetches the document (a `url` source on its own origin), answered here. */
-const DOCUMENT_PATH = "/__quicklook/document.json";
-/** After the last `viewer.painted`, how long nothing new must be drawn before the picture is taken. */
-const SETTLE_MS = 300;
+/** The insight presentations the viewer draws (`InsightPresentation` of `@dvina/artifact-renderer-core`). */
+export const INSIGHT_PRESENTATIONS = [
+  "Table",
+  "Number",
+  "Line",
+  "Area",
+  "VerticalBar",
+  "HorizontalBar",
+  "StackedBar",
+  "Pie",
+  "Donut",
+  "Map",
+  "Radar",
+  "PolarArea",
+  "Scatter",
+] as const;
 const MAX_VIEWPORT_EDGE = 4096;
 const MAX_TITLE_LENGTH = 512;
 
-/**
- * Chromium as the HTML strategy runs it: no environment of its own, and every connection sent to a proxy that does not
- * exist. The two origins above are answered by request interception before anything reaches the network.
- */
 const BROWSER_ARGS = [
   "--disable-dev-shm-usage",
   "--disable-background-networking",
@@ -47,14 +55,17 @@ const BROWSER_ARGS = [
   "--disable-extensions",
   "--disable-sync",
   "--no-pings",
-  "--proxy-server=127.0.0.1:9",
-  "--proxy-bypass-list=<-loopback>",
 ];
+/**
+ * With no network origin allowed, Chromium runs as the HTML strategy runs it: every connection goes to a proxy that
+ * does not exist. The two origins above are answered by request interception before anything reaches the network.
+ */
+const OFFLINE_ARGS = ["--proxy-server=127.0.0.1:9", "--proxy-bypass-list=<-loopback>"];
 
 export interface NormalizedDocumentInput {
   format: QuicklookDocumentFormat;
-  /** The document as JSON text, checked and measured once. */
-  json: string;
+  /** The saved document, checked: a canvas or artboard snapshot, or an insight's render options. */
+  document: Record<string, unknown>;
   title: string;
   theme: QuicklookDocumentTheme;
   language?: string;
@@ -84,6 +95,8 @@ export function createRendererStrategy(options: QuicklookRendererOptions = {}): 
   const idleCloseMs = options.idleCloseMs ?? DEFAULT_RENDERER_IDLE_CLOSE_MS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_RENDERER_TIMEOUT_MS;
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) throw new QuicklookInputError("renderer.timeoutMs must be a positive integer.");
+  const networkOrigins = normalizeNetworkOrigins(options.networkOrigins);
+  const args = networkOrigins.size > 0 ? BROWSER_ARGS : [...BROWSER_ARGS, ...OFFLINE_ARGS];
   let executablePath: string | undefined;
 
   const pool = new BrowserPool<Browser>({
@@ -92,7 +105,7 @@ export function createRendererStrategy(options: QuicklookRendererOptions = {}): 
     launch: async () => {
       if (!executablePath) throw new QuicklookDependencyError("Chromium or Chrome is required to draw documents.");
       try {
-        return await chromium.launch({ executablePath, headless: true, timeout: timeoutMs, env: {}, args: BROWSER_ARGS });
+        return await chromium.launch({ executablePath, headless: true, timeout: timeoutMs, env: {}, args });
       } catch (error) {
         throw new QuicklookDependencyError("Chromium could not be started to draw documents.", { cause: error as Error });
       }
@@ -110,17 +123,39 @@ export function createRendererStrategy(options: QuicklookRendererOptions = {}): 
       if (!runtime.chromium.available || !runtime.chromium.path) {
         throw new QuicklookDependencyError("Chromium or Chrome is required to draw documents.");
       }
+      if (input.format === "insight" && input.document.presentation === "Map" && networkOrigins.size === 0) {
+        // Offline, a map draws its background and a few faint points, no land or labels: a picture worse than none.
+        throw new QuicklookUnsupportedError("An insight map needs its tile server: allow it in renderer.networkOrigins.");
+      }
       executablePath = runtime.chromium.path;
       viewerRoot ??= resolveViewerRoot(options.viewerDir);
       const root = viewerRoot;
-      return pool.use((browser) => drawInViewer(browser, root, input, request.viewport, timeoutMs));
+      return pool.use((browser) => drawInViewer(browser, root, input, request.viewport, timeoutMs, networkOrigins));
     },
     dispose: () => pool.dispose(),
   };
 }
 
+function normalizeNetworkOrigins(origins: readonly string[] | undefined): Set<string> {
+  const allowed = new Set<string>();
+  for (const origin of origins ?? []) {
+    let url: URL;
+    try {
+      url = new URL(origin);
+    } catch {
+      throw new QuicklookInputError(`renderer.networkOrigins: ${origin} is not a URL.`);
+    }
+    if (url.protocol !== "https:" || url.origin !== origin.replace(/\/$/, "")) {
+      throw new QuicklookInputError(`renderer.networkOrigins: ${origin} must be an https origin, such as https://tiles.openfreemap.org.`);
+    }
+    allowed.add(url.origin);
+  }
+  return allowed;
+}
+
 /**
- * The viewer's built site: the directory a host names, or the pinned `@dvina/artifact-renderer-viewer` package's `dist`.
+ * The viewer's built site (`viewerRoot` of `@dvina/artifact-renderer-viewer`): the directory a host names, or the
+ * installed package's `dist`.
  */
 export function resolveViewerRoot(viewerDir?: string): string {
   let root = viewerDir;
@@ -150,8 +185,20 @@ export function normalizeDocumentInput(input: QuicklookDocumentInput, maxInputBy
   if (input.format === "canvas" && !Array.isArray(document.blocks)) {
     throw new QuicklookInputError("A canvas document needs its blocks: { blocks: [...] }.");
   }
-  if (input.format === "artboard" && !isRecord(document.board)) {
-    throw new QuicklookInputError("An artboard document needs its board: { board: { frames, items, ... } }.");
+  if (input.format === "artboard") {
+    if (!isRecord(document.board)) throw new QuicklookInputError("An artboard document needs its board: { board: { frames, items, ... } }.");
+    if (document.images !== undefined && (!isRecord(document.images) || !Object.values(document.images).every((url) => typeof url === "string"))) {
+      throw new QuicklookInputError("An artboard's images map file ids to addresses: { [fileId]: url }.");
+    }
+  }
+  if (input.format === "insight") {
+    if (!INSIGHT_PRESENTATIONS.includes(document.presentation as never)) {
+      throw new QuicklookInputError(`An insight needs its presentation, one of ${INSIGHT_PRESENTATIONS.join(", ")}.`);
+    }
+    if (!isRecord(document.result) || !isRecord(document.result.loadResponse)) {
+      throw new QuicklookInputError("An insight needs its rows inline: result, Cube's serialized ResultSet ({ loadResponse, ... }).");
+    }
+    if (document.query !== undefined) throw new QuicklookInputError("An insight thumbnail draws inline rows only, never a query.");
   }
 
   let json: string;
@@ -173,7 +220,7 @@ export function normalizeDocumentInput(input: QuicklookDocumentInput, maxInputBy
 
   return {
     format: input.format,
-    json,
+    document,
     title: input.title?.trim() || input.format,
     theme: normalizeTheme(input.theme),
     language: input.language,
@@ -215,6 +262,7 @@ async function drawInViewer(
   input: NormalizedDocumentInput,
   viewport: { width: number; height: number },
   timeoutMs: number,
+  networkOrigins: ReadonlySet<string>,
 ): Promise<Buffer> {
   const instanceId = randomUUID();
   const documentId = randomUUID();
@@ -234,10 +282,9 @@ async function drawInViewer(
       if (url.origin === HOST_ORIGIN && url.pathname === "/") {
         return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: hostPage(instanceId, input.theme.mode) });
       }
+      // Only what the host allowed leaves the machine (an insight map's tiles); the document itself is inline.
+      if (networkOrigins.has(url.origin)) return route.continue();
       if (url.origin !== VIEWER_ORIGIN) return route.abort("blockedbyclient");
-      if (url.pathname === DOCUMENT_PATH) {
-        return route.fulfill({ status: 200, contentType: "application/json", body: input.json });
-      }
       const file = await readViewerFile(viewerRoot, url.pathname);
       return file
         ? route.fulfill({ status: 200, contentType: file.contentType, body: file.body })
@@ -268,8 +315,10 @@ async function drawInViewer(
 }
 
 /**
- * Speaks the viewer protocol from Node through the host page: on `viewer.ready` it sends `viewer.init`, answers each
- * request with `no-handler`, and resolves once the document has painted and nothing more was drawn for SETTLE_MS.
+ * Speaks the viewer protocol from Node through the host page (docs/headless.md of the artifact renderer): on
+ * `viewer.ready` it sends `viewer.init`, answers any request with `no-handler`, and resolves at the first
+ * `viewer.painted` after `viewer.document-loaded`, which the viewer posts only once the document is drawn as it will
+ * stay (fonts, pictures, the chart's render, the map's tiles).
  */
 function paintWaiter(
   page: Page,
@@ -281,13 +330,12 @@ function paintWaiter(
   let receive: (event: ViewerEvent) => void = () => undefined;
   const done = new Promise<void>((resolve, reject) => {
     let initSent = false;
-    let settleTimer: NodeJS.Timeout | undefined;
+    let loaded = false;
     let done = false;
     const finish = (error?: Error) => {
       if (done) return;
       done = true;
       clearTimeout(deadline);
-      clearTimeout(settleTimer);
       if (error) reject(error);
       else resolve();
     };
@@ -314,28 +362,24 @@ function paintWaiter(
           await post("viewer.init", {
             document: viewerDocument(documentId, input),
             theme: input.theme,
-            host: { name: "quicklook", origin: HOST_ORIGIN, sdkVersion: "quicklook", editorRequests: 1 },
+            host: { name: "quicklook", origin: HOST_ORIGIN, sdkVersion: "quicklook" },
           });
           return;
         case "viewer.widget-request":
-          // A thumbnail answers nothing: no user, no mentions, no assets beyond the document itself.
+          // An inline document asks nothing; should a viewer ask anyway, a thumbnail has no user, mentions or assets.
           await post("viewer.widget-response", {
             requestId: String(payload.requestId),
             error: { code: "no-handler", message: "Not answered while drawing a thumbnail." },
           });
           return;
+        case "viewer.document-loaded":
+          if (payload.documentId === documentId) loaded = true;
+          return;
         case "viewer.painted":
-          if (payload.documentId !== documentId) return;
-          clearTimeout(settleTimer);
-          settleTimer = setTimeout(() => {
-            void thumbnailState(page).then((state) => {
-              if (state === "failed") finish(new QuicklookUnsupportedError(`The viewer has nothing to draw for this ${input.format}.`));
-              else if (state === "pending") settleTimer = setTimeout(() => finish(), SETTLE_MS);
-              else finish();
-            });
-          }, SETTLE_MS);
+          if (loaded && payload.documentId === documentId) finish();
           return;
         case "viewer.unsupported":
+          if (payload.documentId !== undefined && payload.documentId !== documentId) return;
           finish(new QuicklookUnsupportedError(`The viewer cannot draw this ${input.format}: ${String(payload.message ?? payload.reason)}`));
           return;
         case "viewer.error":
@@ -360,36 +404,27 @@ function paintWaiter(
   return { done, receive: (event) => receive(event) };
 }
 
-/** The viewer's own thumbnail mark, for the formats that set one (3D): `ready`, `failed`, `pending`, or none. */
-async function thumbnailState(page: Page): Promise<string | undefined> {
-  const frame = page.frames().find((candidate) => candidate.url().startsWith(VIEWER_ORIGIN));
-  return frame
-    ?.evaluate(() => (globalThis as unknown as { document: { querySelector(s: string): { getAttribute(n: string): string | null } | null } }).document.querySelector("[data-viewer-thumbnail]")?.getAttribute("data-viewer-thumbnail") ?? undefined)
-    .catch(() => undefined);
-}
-
 /**
- * The document as the viewer opens it. Today a `url` source on the viewer's origin, the read-only snapshot the
- * viewer already takes; once the renderer's static mode lands this is where the inline source goes.
+ * The document as the viewer opens it headless: inline, nothing fetched and nothing asked, drawn as a card's picture
+ * (`thumbnail`: a chart without its reading aids or animation, a map without its panel).
  */
 export function viewerDocument(documentId: string, input: NormalizedDocumentInput) {
+  const options =
+    input.format === "insight"
+      ? { insight: input.document }
+      : { editor: { readOnly: true, title: input.title, snapshot: input.document } };
   return {
     id: documentId,
     name: input.title,
     format: input.format,
-    mimeType: "application/json",
-    source: { kind: "url", url: `${VIEWER_ORIGIN}${DOCUMENT_PATH}` },
-    renderOptions: {
-      thumbnail: true,
-      editor: { readOnly: true, title: input.title },
-      ...(input.language ? { language: input.language } : {}),
-    },
+    source: { kind: "inline" },
+    renderOptions: { thumbnail: true, ...(input.language ? { language: input.language } : {}), ...options },
   };
 }
 
 /** The host page: the viewer in a frame filling the window, and a relay of messages between it and Node. */
 function hostPage(instanceId: string, themeMode: "light" | "dark"): string {
-  const src = new URL(`${VIEWER_ORIGIN}/index.html`);
+  const src = new URL(`${VIEWER_ORIGIN}/`);
   src.searchParams.set("instanceId", instanceId);
   src.searchParams.set("parentOrigin", HOST_ORIGIN);
   src.searchParams.set("themeMode", themeMode);
@@ -414,6 +449,14 @@ async function readViewerFile(root: string, pathname: string): Promise<{ body: B
   }
   const path = normalize(join(root, relative));
   if (path !== root && !path.startsWith(root.endsWith(sep) ? root : root + sep)) return undefined;
+  const file = await readFileIfAny(path);
+  // As the viewer is served (docs/headless.md): a path that names no file of the build falls back to index.html, a
+  // missing asset (a path with an extension) is a 404.
+  if (file || /\.[A-Za-z0-9]+$/.test(relative)) return file;
+  return readFileIfAny(join(root, "index.html"));
+}
+
+async function readFileIfAny(path: string): Promise<{ body: Buffer; contentType: string } | undefined> {
   try {
     if (!(await stat(path)).isFile()) return undefined;
     return { body: await readFile(path), contentType: mime.contentType(path.split(sep).at(-1) ?? "") || "application/octet-stream" };
